@@ -8,13 +8,63 @@ export function measures(rows,basis='inc') {
   const denominator=total(n,'beforeEx');
   return {sales,tc,ta:tc?sales/tc:null,qty:total(rows,'qty'),returns:total(y,basis),returnRate:total(n,basis)>0?Math.abs(total(y,basis))/total(n,basis)*100:null,discountRate:n.length&&n.every(r=>Number.isFinite(r.disc)&&Number.isFinite(r.beforeEx))&&denominator>0?total(n,'disc')/denominator*100:null};
 }
+export function sourceControls(rows, sourceTotals) {
+  return Object.entries(sourceTotals ?? {}).filter(([, expected]) => Number.isFinite(expected))
+    .map(([field, expected]) => {
+      if (field === 'rowCount') {
+        const actual = rows.length;
+        return { field, expected, actual, diff: actual - expected, complete: true, pass: actual === expected };
+      }
+      let actual = 0;
+      let complete = true;
+      for (const row of rows) {
+        const value = sourceFieldValue(row, field);
+        if (Number.isFinite(value)) actual += value;
+        else complete = false;
+      }
+      const diff = actual - expected;
+      return { field, expected, actual, diff, complete, pass: complete && Math.abs(diff) <= .05 };
+    });
+}
+
+export function monthlyCoverage(rows) {
+  const observed = new Map();
+  for (const { date, inc } of rows) {
+    const month = date.slice(0, 7);
+    if (!observed.has(month)) observed.set(month, { dates: new Set(), rows: 0, sales: 0 });
+    const group = observed.get(month);
+    group.dates.add(date);
+    group.rows++;
+    group.sales += inc;
+  }
+  if (!observed.size) return [];
+
+  const months = [...observed.keys()].sort();
+  const result = [];
+  const cursor = new Date(months[0] + '-01T00:00:00Z');
+  const end = Date.parse(months.at(-1) + '-01T00:00:00Z');
+  while (+cursor <= end) {
+    const month = cursor.toISOString().slice(0, 7);
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+    const group = observed.get(month);
+    const dates = group ? [...group.dates].sort() : [];
+    result.push({
+      month,
+      from: dates[0] ?? null,
+      to: dates.at(-1) ?? null,
+      days: dates.length,
+      calendarDays: new Date(+cursor - DAY).getUTCDate(),
+      rows: group?.rows ?? 0,
+      sales: group?.sales ?? null,
+    });
+  }
+  return result;
+}
+
 export function reconcile(rows,schema={},issues={}) {
   const units=[...new Set(rows.map(r=>r.unit))].map(unit=>({unit,qty:total(rows.filter(r=>r.unit===unit),'qty')}));
   const rejected=['noDoc','date','number','status'].reduce((n,k)=>n+(issues[k]||0),0);
-  const controls=Object.entries(schema.sourceTotals||{}).filter(([,v])=>Number.isFinite(v)).map(([field,expected])=>{
-    const actual=rows.reduce((n,r)=>n+(Number.isFinite(sourceFieldValue(r,field))?sourceFieldValue(r,field):0),0),complete=rows.every(r=>Number.isFinite(sourceFieldValue(r,field)));
-    return {field,expected,actual,complete,diff:actual-expected,pass:complete&&Math.abs(actual-expected)<=.05};
-  });
+  const controls = sourceControls(rows, schema.sourceTotals);
   const sourceUnits=[...new Set(rows.map(sourceUnit))].map(unit=>({unit,qty:rows.filter(r=>sourceUnit(r)===unit).reduce((n,r)=>n+sourceFieldValue(r,'qty'),0)}));
   const vatRows=rows.filter(r=>Number.isFinite(r.vat));
   const vatErrors=vatRows.filter(r=>Math.abs(r.ex+r.vat-r.inc)>.05).length;

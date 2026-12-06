@@ -289,8 +289,6 @@ body.ux-workbench{--ux-bg:var(--canvas);--ux-panel:var(--canvas);--ux-line:var(-
 .ux-workbench .ux-inspector-tabs>button[aria-selected=true]{color:var(--ink)}
 
 /* Explicit physical-unit normalization, visible beside the active dataset scope. */
-.ux-workbench .unit-conversion-notice{font-size:13px;line-height:1.8;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:8px;padding:12px 15px;margin:0 0 20px}
-@media(max-width:760px){.ux-workbench .unit-conversion-notice{font-size:12px;padding:12px;margin-bottom:18px}}
 
 /* Pill-and-circle geometry; green is reserved for action and selection, not panels. */
 .ux-workbench :is(.btn,.bi-btn,.bi-link,.ux-header-button,.ux-view-filter,.ux-collapse,.ux-help-link,.tab,.ux-view-button,.ux-inspector-tabs>button){border-radius:9999px}
@@ -325,8 +323,7 @@ body.ux-workbench{--ux-bg:var(--canvas);--ux-panel:var(--canvas);--ux-line:var(-
 .ux-workbench :is(.group-checkbox-menu,dialog){box-shadow:0 8px 24px #00000080}
 .ux-workbench .group-checkbox-menu{background:#252525;border-color:#4d4d4d}
 .ux-workbench .global-filters .group-checkbox-row:has(input:checked){background:#333;color:#fff}
-.ux-workbench :is(.bi-callout,.hour-drill-notice,.hour-explore-toolbar,.unit-conversion-notice){background:#1f1f1f;color:#cbcbcb;border-color:#3d3d3d}
-.ux-workbench .unit-conversion-notice{border-left-color:#539df5}
+.ux-workbench :is(.bi-callout,.hour-drill-notice,.hour-explore-toolbar){background:#1f1f1f;color:#cbcbcb;border-color:#3d3d3d}
 .ux-workbench .bi-callout{border-left-color:#539df5}
 .ux-workbench :is(.hour-drill-notice strong,.hour-drill-notice p){color:#fff}
 .ux-workbench .dot{background:#1ed760}

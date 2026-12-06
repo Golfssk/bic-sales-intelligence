@@ -24,3 +24,44 @@ body.ux-workbench{--ux-bg:#0c100f;--ux-panel:#141a17;--ux-line:#2a352e;--ux-mute
 @media print{.ux-navigation,.ux-page-header .ux-header-actions,.ux-viewbar,.ux-collapse,.ux-inspector,.ux-alert-toast{display:none!important}.ux-workbench .layout{display:block}.ux-workbench .main{padding:0}.ux-workbench .sidebar{display:none}}
 .ux-workbench .global-filters .fold-chevron{border:solid #5bdc8c;border-width:0 2px 2px 0;transform:rotate(45deg)}.ux-workbench .global-filters[data-mobile-open=true] .fold-chevron{transform:rotate(225deg)}
 @media(max-width:760px){.ux-workbench .mobile-bottom-nav button.ux-bottom-button>span{font-size:10px;line-height:1.45;white-space:nowrap;font-weight:500}.ux-workbench .mobile-bottom-nav button.ux-bottom-button{display:flex;min-height:52px}.ux-workbench .ux-viewbar{display:none}.ux-workbench .tablepanel>.mobile-fold-content{padding:0 14px 16px}.ux-workbench .hour-drill-notice{margin:0 -14px;padding:16px 14px}.ux-workbench .mobile-tab-picker>summary strong{font-size:14px}.ux-workbench .tabletools .small{font-size:12px}.ux-workbench .tabletools .search{font-size:14px}.ux-workbench .tabletools .sectionhead{margin-bottom:15px}.ux-workbench .group-share-panel td,.ux-workbench .group-share-panel th{font-size:12px}.ux-workbench .group-share-panel .mobile-group-count{font-size:10px}}
+
+.ux-workbench .ux-source-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+#uxSourceLine {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ux-source-quality {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--ux-line);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.ux-source-quality svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  color: var(--ux-accent);
+}
+.ux-source-quality:hover,
+.ux-source-quality:focus-visible {
+  background: var(--ux-panel);
+}
+.ux-source-quality[data-attention=true] svg {
+  color: #c17b15;
+}
+@media (max-width: 760px) {
+  .ux-source-quality {
+    min-height: 44px;
+  }
+}

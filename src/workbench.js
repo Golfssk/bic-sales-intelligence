@@ -33,7 +33,15 @@ export function initWorkbench(api){
  const viewbar=make('nav',undefined,'ux-viewbar');viewbar.setAttribute('aria-label','มุมมองข้อมูล');
  for(const [key,label]of views){const b=btn(key,label,'ux-view-button');b.dataset.uxView=key;b.onclick=()=>showView(key);viewbar.append(b)}
  const rangebar=document.querySelector('.rangebar');rangebar.before(viewbar);
- const sourceLine=make('p','', 'ux-source-line');sourceLine.id='uxSourceLine';rangebar.after(sourceLine);
+ const sourceLine=make('div',undefined,'ux-source-line');
+ const sourceName=make('span','');sourceName.id='uxSourceLine';
+ const quality=btn('quality','ตรวจคุณภาพข้อมูล','ux-source-quality');
+ quality.id='uxSourceQuality';
+ quality.hidden=true;
+ quality.setAttribute('aria-haspopup','dialog');
+ quality.setAttribute('aria-controls','uxInspector');
+ quality.onclick=()=>openTool('quality',quality);
+ sourceLine.append(sourceName,quality);rangebar.after(sourceLine);
  const context=make('div',undefined,'ux-active-context');context.hidden=true;context.id='uxActiveContext';sourceLine.after(context);
  const screenReaderStatus=make('p','','a11y');screenReaderStatus.setAttribute('role','status');main.append(screenReaderStatus);
 
@@ -86,8 +94,14 @@ export function initWorkbench(api){
  function scheduleUpdate(){if(updateQueued)return;updateQueued=true;queueMicrotask(()=>{updateQueued=false;updateContext()})}
  function updateContext(){const d=api.getData(),v=api.getView();const label=d.isDemo?'ข้อมูลจำลอง':d.origin==='cloud'?'บันทึกบน Cloud':d.origin==='cache'?'ข้อมูลจากแคช':d.rows.length?'ข้อมูลบนอุปกรณ์':'ยังไม่มีข้อมูล';health.querySelector('span').textContent=label;health.dataset.state=d.isDemo?'demo':d.origin==='cloud'?'cloud':'local';health.title='เปิดสถานะข้อมูลและการซิงก์';
   $('uxActivitySource').textContent=d.source||'ยังไม่ได้เลือกไฟล์';$('uxActivityContext').textContent=`${d.rows.length.toLocaleString('en-US')} รายการในชุด · ${label} · ใช้ทีละชุด ไม่บวกประวัติเก่า`;
-  $('uxSourceLine').textContent=d.rows.length?`${d.source||'ชุดข้อมูลล่าสุด'}${d.isDemo?' · ข้อมูลจำลอง ไม่ใช่ยอดขายจริง':''}`:'เริ่มต้นโดยนำเข้าข้อมูล หรือเข้าสู่ระบบเพื่อเปิดชุดล่าสุด';
-  const warning=!!$('dataNotice').querySelector('summary');document.querySelectorAll('[data-ux-tool="quality"]').forEach(b=>{b.dataset.attention=String(warning);b.title=warning?'คุณภาพข้อมูล · มีข้อควรตรวจ':'คุณภาพข้อมูล'});
+  sourceName.textContent=d.rows.length?`${d.source||'ชุดข้อมูลล่าสุด'}${d.isDemo?' · ข้อมูลจำลอง ไม่ใช่ยอดขายจริง':''}`:'เริ่มต้นโดยนำเข้าข้อมูล หรือเข้าสู่ระบบเพื่อเปิดชุดล่าสุด';
+  const qualityHint=$('biQualityHint');
+  const warning=qualityHint.dataset.attention==='true'||!!$('dataNotice').querySelector('summary');
+  quality.hidden=!d.rows.length;
+  quality.querySelector('span').textContent=qualityHint.textContent;
+  quality.title='คุณภาพข้อมูล · '+qualityHint.textContent;
+  quality.dataset.attention=qualityHint.dataset.attention;
+  document.querySelectorAll('[data-ux-tool="quality"]').forEach(b=>{b.dataset.attention=String(warning);b.title=warning?'คุณภาพข้อมูล · มีข้อควรตรวจ':'คุณภาพข้อมูล'});
   const error=$('cloudMessage').querySelector('.error')||$('message').querySelector('.error');toast.hidden=!error;toast.title=error?.textContent||'';health.classList.toggle('has-error',!!error);
   for(const delta of document.querySelectorAll('.kpi .delta'))if(delta.textContent.includes('ไม่มีข้อมูลช่วงก่อนหน้า'))delta.hidden=true;
   const active=api.getExplore();context.replaceChildren();const bits=[];if(active)bits.push('เจาะ '+(active.name||active.value));if(v.hourDrill!==null)bits.push(`ช่วง ${String(v.hourDrill).padStart(2,'0')}:00–${String(v.hourDrill).padStart(2,'0')}:59`);context.hidden=!bits.length;

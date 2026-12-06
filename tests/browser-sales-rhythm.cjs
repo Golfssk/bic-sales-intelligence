@@ -6,6 +6,7 @@ const assert=require('assert');
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  await page.route('https://gknqdodyvejvdlaxucrs.supabase.co/**', route => route.fulfill({json:null}));
   await page.goto(process.env.TEST_BASE_URL||'http://localhost:4174');
   await page.waitForFunction(()=>window.BIC_APP&&window.BIC_TEST);
   const csv=[
@@ -14,8 +15,8 @@ const assert=require('assert');
    '03/11/2026,03/11/2026 10:00:00,NOV,01,QA,001,QA product,CUP,N,1,200,214,0,200,14',
    '03/01/2027,03/01/2027 10:00:00,JAN,01,QA,001,QA product,CUP,N,1,300,321,0,300,21',
    '03/04/2027,03/04/2027 10:00:00,APR,01,QA,001,QA product,CUP,N,1,400,428,0,400,28'
-  ].join('\\n');
-  await page.setInputFiles('#file',{name:'sales-rhythm-qa.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+  ].join('\n');
+  await page.locator('#file').setInputFiles({name:'sales-rhythm-qa.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
   await page.waitForFunction(()=>BIC_APP.getData().rows.length===4);
   await page.locator('#period').selectOption('monthly');
   let buckets=await page.evaluate(()=>BIC_TEST.getState().chartBuckets.map(b=>({key:b.key,sales:b.s?.sales??null})));

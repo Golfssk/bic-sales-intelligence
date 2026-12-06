@@ -3,7 +3,7 @@ import { convertIceCreamUnit, normalizeUnitRows, sourceFieldValue, conversionSum
 import { reconcile, measures } from '../src/bi-core.js';
 import { uploadProblem } from '../src/cloud-config.js';
 import { setMappingOverrides } from '../src/product-groups.js';
-const row=(extra={})=>({doc:'QA',store:'01',name:'เจลลาโต้เกาลัดซีอิ๊ว',sku:'1',unit:'UNI',qty:6,status:'N',inc:321,ex:300,disc:3,beforeEx:303,vat:21,...extra});
+const row=(extra={})=>({doc:'QA',date:'2026-10-01',store:'01',name:'เจลลาโต้เกาลัดซีอิ๊ว',sku:'1',unit:'UNI',qty:6,status:'N',inc:321,ex:300,disc:3,beforeEx:303,vat:21,...extra});
 afterEach(()=>setMappingOverrides({}));
 describe('Owner-approved ice cream conversion',()=>{
  it.each(['UNI','UNIT','UNITS','unit',' Unit '])('converts %s at exactly 2 source units per CUP',unit=>{

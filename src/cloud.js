@@ -595,6 +595,11 @@ export function initCloud(api) {
           if (Number.isFinite(v)) sourceTotals[k]=(sourceTotals[k]||0)+v;
         }
       }
+      // Compare a combined total only when every selected dataset has that control.
+      for (const field of Object.keys(sourceTotals)) {
+        if (items.some(item => !Number.isFinite(item.meta?.schema?.sourceTotals?.[field])))
+          delete sourceTotals[field];
+      }
       const expected = items.reduce((n,x)=>n+x.row_count,0);
       if (rows.length !== expected) throw Error("จำนวนแถวรวมไม่ตรงกับ Dataset ที่เลือก");
       if (gen !== generation) return;

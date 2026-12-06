@@ -1,5 +1,5 @@
 import { hasIceCreamConversion } from "./unit-conversion.js";
-import { measures, reconcile, periodComparison, receipts, targetMatch, billKey } from './bi-core.js';
+import { measures, reconcile, monthlyCoverage, periodComparison, receipts, targetMatch, billKey } from './bi-core.js';
 import { GROUPS, classifyProduct, setMappingOverrides } from './product-groups.js';
 import './bi.css';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -8,10 +8,48 @@ const day=ms=>new Date(ms).toISOString().slice(0,10);
 const dateTime=v=>v?new Date(v).toLocaleString('th-TH'):'ไม่ทราบ';
 const $=id=>document.getElementById(id);
 const row=(...cells)=>'<tr>'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>';
-const table=(headers,body)=>'<div class="bi-scroll"><table><thead>'+row(...headers.map(esc))+'</thead><tbody>'+body+'</tbody></table></div>';
+const table=(headers,body)=>'<div class="bi-scroll"><table><thead><tr>'+headers.map(label=>`<th scope="col">${esc(label)}</th>`).join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
 const button=(id,text)=>`<button type="button" id="${id}" class="bi-btn">${esc(text)}</button>`;
+const count = new Intl.NumberFormat('en-US');
+const amount = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const quantity = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 });
+const auditDate = iso => iso.split('-').reverse().join('/');
+const controlLabels = {
+  rowCount: 'จำนวนแถว',
+  qty: 'จำนวน · หน่วยต้นฉบับ',
+  before: 'มูลค่าก่อนส่วนลด',
+  beforeEx: 'มูลค่าขายก่อนส่วนลด (ก่อน VAT)',
+  disc: 'ส่วนลด',
+  ex: 'ยอดสุทธิก่อน VAT',
+  vat: 'VAT',
+  inc: 'ยอดสุทธิรวม VAT',
+};
+function coverageTable(months) {
+  if (!months.length) return '';
+  return `<h3>ความครอบคลุมรายเดือน</h3>` +
+    table(['เดือน / วันที่พบรายการ', 'วันที่มีรายการ', 'จำนวนแถว', 'ยอดสุทธิรวม VAT (บาท)'],
+      months.map(m => row(
+        `${esc(m.month)}<small>${m.from ? `${esc(auditDate(m.from))} – ${esc(auditDate(m.to))}` : 'ไม่มีรายการ'}</small>`,
+        `${m.days} / ${m.calendarDays} วัน`,
+        count.format(m.rows),
+        m.sales === null ? '—' : amount.format(m.sales),
+      )).join('')) +
+    '<p class="bi-muted">นับวันที่พบอย่างน้อยหนึ่งรายการตามวันที่เอกสาร วันที่ไม่มีรายการอาจเป็นวันปิดร้านหรืออยู่นอกช่วงส่งออกจาก POS</p>';
+}
+function footerTable(controls) {
+  return table(['ฟิลด์ต้นฉบับ', 'ยอดรวมแถวจริง', 'ยอดสรุปท้ายไฟล์', 'ผลต่าง', 'ผลตรวจ'],
+    controls.map(c => {
+      const format = c.field === 'rowCount' ? count : c.field === 'qty' ? quantity : amount;
+      const diff = Math.abs(c.diff) < .000001 ? 0 : c.diff;
+      const status = c.pass ? (c.field === 'rowCount' ? 'ตรง' : 'ตรง (±0.05)') :
+        c.complete ? 'ไม่ตรง — ตรวจต้นฉบับ' : 'ข้อมูลรายแถวไม่ครบ';
+      return row(esc(controlLabels[c.field] || c.field), c.complete ? format.format(c.actual) : '—',
+        format.format(c.expected), c.complete ? format.format(diff) : '—', status);
+    }).join(''));
+}
 export function initBI(api){
  let settings={mapping:{},targets:[],timeMeaning:'unverified'}, snapshot=null, explorerPage=0, bills=[], comparison=null;
+ let auditRows, audit;
  const root=document.createElement('section');root.className='bi-suite';root.setAttribute('aria-label','วิเคราะห์และตรวจสอบข้อมูล');
  root.innerHTML=`<details class="bi-panel" open id="biDecision"><summary><span class="bi-eyebrow">DECISION DESK</span><strong>ภาพรวมเพื่อการตัดสินใจ</strong><span>เปรียบเทียบช่วงเวลา · เป้าหมายจริงของทีม</span></summary><div class="bi-content"><div class="bi-controls"><label>เทียบกับ<select id="biCompare"><option value="previous">ช่วงก่อนหน้า จำนวนวันเท่ากัน</option><option value="week">เลื่อนย้อนหลัง 7 วัน</option><option value="custom">กำหนดช่วงเอง</option></select></label><label id="biCustomFrom" hidden>เริ่มช่วงเปรียบเทียบ<input id="biPrevFrom" type="date"></label><label id="biCustomTo" hidden>สิ้นสุดช่วงเปรียบเทียบ<input id="biPrevTo" type="date"></label></div><label class="bi-check"><input type="checkbox" id="biExclude"> ตัดวันล่าสุดของไฟล์ออกจากการเปรียบเทียบ (หากวันนั้นยังไม่ครบ)</label><div id="biComparison" aria-live="polite"></div><div id="biTarget" class="bi-callout"></div></div></details>
  <details class="bi-panel" id="biQuality"><summary><span class="bi-eyebrow">TRUST & DEFINITIONS</span><strong>ตรวจสอบตัวเลขและแหล่งข้อมูล</strong><span id="biQualityHint">ยอดต้นฉบับ · หน่วย · ฐาน VAT</span></summary><div class="bi-content" id="biAudit"></div></details>
@@ -32,13 +70,26 @@ export function initBI(api){
   }
   const target=targetMatch(settings.targets,v);
   $('biTarget').textContent=target?`เป้าหมายทีม ฿${fmt(target.value)} · ทำได้ ${fmt(m.sales/target.value*100)}% · ส่วนต่าง ฿${fmt(m.sales-target.value)} · ใช้ช่วงวันที่และฐาน VAT เดียวกัน`:'ยังไม่มีเป้าหมายที่ตรงช่วงวันที่ / ฐาน VAT / ตัวกรองนี้ · ผู้ดูแลตั้งเป้าหมายจริงในระบบทีมได้ ไม่เฉลี่ยหรือสมมติเป้าหมายให้';
-  renderAudit(d,v);renderExplore(d,v);
+  renderAudit(d);renderExplore(d,v);
  }
- function renderAudit(d,v){
-  const a=reconcile(d.rows,d.schema,d.issues), schema=d.schema, issues=d.issues, discount=measures(d.rows).discountRate;
-  const controls=a.sourceUnambiguous&&a.controls.length?table(['ฟิลด์ต้นฉบับ','ยอดรวมแถวจริง','ยอดสรุปท้ายไฟล์','ผลต่าง','ผลตรวจ'],a.controls.map(c=>row(esc(c.field==='qty'?'qty · หน่วยต้นฉบับ':c.field),fmt(c.actual),fmt(c.expected),fmt(c.diff),c.pass?'ตรง (±0.05)':!c.complete?'ข้อมูลรายแถวไม่ครบ':'ไม่ตรง — ตรวจต้นฉบับ')).join('')):'<p class="bi-callout">ยังยืนยันยอดกับสรุปต้นฉบับไม่ได้: '+(a.sourceUnambiguous?'ไม่มีแถวสรุปท้ายไฟล์ที่ใช้เป็นตัวควบคุม':'พบสรุปหลายแถว ไม่ใช้ยอดใดแทนโดยคาดเดา')+' · ผลรวมบนหน้าเดียวกันไม่ใช่หลักฐานตรวจสอบอิสระ</p>';
-  $('biQualityHint').textContent=`${fmt(a.rows)} แถวจริง · ${fmt(a.rejected)} จุดตัดแถว · ${a.controls.length&&a.sourceUnambiguous?a.controls.some(c=>!c.pass)?'พบผลต่างต้นฉบับ':'มีผลเทียบต้นฉบับ':'ยังไม่มีผลเทียบต้นฉบับ'}`;
-  $('biAudit').innerHTML=`<p><strong>${esc(d.source||'ยังไม่มีไฟล์')}</strong> · ${esc(d.origin||'none')} ${d.isDemo?'· ข้อมูลตัวอย่าง ไม่ใช่ยอดจริง':''}</p><p class="bi-muted">เวลาแคช/บันทึก: ${esc(dateTime(d.cachedAt))} (ไม่ใช่วันที่ขาย)${snapshot&&d.origin==='cloud'?' · Snapshot: '+esc(snapshot.id)+' · ผู้อัปโหลด: '+esc(snapshot.owner_id||'ไม่ทราบ'):''}</p><p>ขอบเขตตรวจสอบ: <strong>ทั้งไฟล์</strong> ไม่ใช่เฉพาะตัวกรองปัจจุบัน · รับ ${fmt(a.rows)} แถว / ${fmt(a.products)} ชื่อสินค้า / ${fmt(a.itemUnits)} SKU+ชื่อ+หน่วย / ${fmt(a.receipts)} บิลแยก N และ Y</p>${controls}<h3>ตรวจ VAT รายแถว</h3><p>${a.vatRows?`${fmt(a.vatRows)} แถวมี VAT แยก · พบ ${fmt(a.vatErrors)} แถวที่ ex + VAT ไม่ตรง inc เกิน 0.05 บาท`:'ชุดนี้ไม่มี VAT แยก จึงยังตรวจสมการ ex + VAT = inc อย่างอิสระไม่ได้'}</p><h3>จำนวนสุทธิตามหน่วยแสดงผล</h3>${table(['หน่วยแสดงผล','จำนวนสุทธิ'],a.units.map(u=>row(esc(u.unit),fmt(u.qty))).join(''))}<p class="bi-callout">กฎไอศกรีม: 2 UNIT / UNI = 1 CUP · ${fmt(a.unitConversion.rows)} แถวแปลง ${fmt(a.unitConversion.sourceQty)} UNIT เป็น ${fmt(a.unitConversion.cupQty)} CUP สุทธิ · CUP เดิมและ G คงเดิม · ไม่เปลี่ยนยอดเงิน</p><h3>จำนวนตามหน่วยต้นฉบับ POS</h3>${table(['หน่วยต้นฉบับ','จำนวนต้นฉบับ'],a.sourceUnits.map(u=>row(esc(u.unit),fmt(u.qty))).join(''))}<p class="bi-muted">ตรวจจำนวนกับสรุปท้ายไฟล์โดยใช้ค่าต้นฉบับก่อนแปลง · เก็บ sourceQty / sourceUnit ทุกแถวที่แปลงไว้ตรวจย้อนหลัง · ไม่รวม G เป็น CUP · COUNTA คือจำนวนแถว ไม่ใช่ SUM จำนวนสินค้า</p><h3>ข้อควรตรวจ</h3><p>ไม่มีเลขเอกสาร ${fmt(issues.noDoc||0)} · วันที่/ตัวเลข/สถานะไม่ถูกต้อง ${fmt((issues.date||0)+(issues.number||0)+(issues.status||0))} · ไม่ระบุเวลา ${fmt(issues.time||0)} · คืนเป็นบวก ${fmt(issues.sign||0)} · แถวเหมือนกัน ${fmt(issues.duplicate||0)} (คงไว้ ไม่ลบเอง)</p><h3>นิยามที่ใช้</h3><ul><li>Sales = ยอดขาย N + ยอดคืน Y ตามเครื่องหมายต้นฉบับ</li><li>TC = เลขเอกสาร N ไม่ซ้ำแยกตามสาขา · TA = ยอดสุทธิ ÷ TC</li><li>Return rate = |มูลค่า Y| ÷ มูลค่า N บนฐาน VAT เดียวกัน</li><li>Discount rate = SUM ส่วนลด N ÷ SUM มูลค่าขายก่อนส่วนลด N แบบไม่รวม VAT ทั้งคู่ · ${discount==null?'ยังไม่มีฐานที่ครบ กรุณาอัปโหลดไฟล์ต้นฉบับใหม่':'มีฐานคำนวณครบ'}</li><li>เวลาในกราฟ: ${settings.timeMeaning==='sale'?'ผู้ดูแลยืนยันว่าเป็นเวลาขาย':settings.timeMeaning==='recorded'?'เวลาบันทึกรายการ ไม่ใช่เวลาซื้อของลูกค้า':'ยังไม่ยืนยันความหมายจาก POS — ห้ามสรุปว่าเป็นเวลาซื้อของลูกค้าจนกว่าจะยืนยัน'}</li></ul>${button('biExportAudit','ดาวน์โหลดผลตรวจ JSON')}`;
+ function renderAudit(d){
+  const { rows, schema, issues } = d;
+  if (rows !== auditRows) {
+   auditRows = rows;
+   audit = { ...reconcile(rows, schema, issues), months: monthlyCoverage(rows) };
+  }
+  const a = audit, discount = measures(rows).discountRate;
+  const hasControls = a.sourceUnambiguous && a.controls.length > 0;
+  const mismatches = hasControls && a.controls.some(control => !control.pass);
+  const controls = hasControls ? footerTable(a.controls) :
+   `<p class="bi-callout">${a.sourceUnambiguous ? 'ไม่มีข้อมูลสรุปท้ายไฟล์สำหรับเทียบ' : 'พบสรุปหลายแถว ผลเทียบสรุปจึงไม่พร้อมใช้งาน'}</p>`;
+  const hint = $('biQualityHint');
+  hint.textContent = hasControls ?
+   (mismatches ? 'พบผลต่างสรุปท้ายไฟล์' : `ตรงกับสรุปท้ายไฟล์ ${a.controls.length}/${a.controls.length}`) :
+   'ตรวจคุณภาพข้อมูล';
+  if (a.rejected) hint.textContent = `พบ ${count.format(a.rejected)} แถวที่อ่านไม่ได้`;
+  hint.dataset.attention = String(Boolean(mismatches || a.rejected));
+  $('biAudit').innerHTML=`<p><strong>${esc(d.source||'ยังไม่มีไฟล์')}</strong> · ${esc(d.origin||'none')} ${d.isDemo?'· ข้อมูลตัวอย่าง ไม่ใช่ยอดจริง':''}</p><p class="bi-muted">เวลาแคช/บันทึก: ${esc(dateTime(d.cachedAt))} (ไม่ใช่วันที่ขาย)${snapshot&&d.origin==='cloud'?' · Snapshot: '+esc(snapshot.id)+' · ผู้อัปโหลด: '+esc(snapshot.owner_id||'ไม่ทราบ'):''}</p><p>ขอบเขตตรวจสอบ: <strong>ทั้งไฟล์</strong> · ${count.format(a.rows)} แถว / ${count.format(a.products)} ชื่อสินค้า / ${count.format(a.itemUnits)} SKU+ชื่อ+หน่วย / ${count.format(a.receipts)} บิลแยก N และ Y</p>${coverageTable(a.months)}<h3>เทียบสรุปท้ายไฟล์</h3>${controls}<h3>ตรวจ VAT รายแถว</h3><p>${a.vatRows?`${fmt(a.vatRows)} แถวมี VAT แยก · พบ ${fmt(a.vatErrors)} แถวที่ ex + VAT ไม่ตรง inc เกิน 0.05 บาท`:'ชุดนี้ไม่มี VAT แยก จึงยังตรวจสมการ ex + VAT = inc อย่างอิสระไม่ได้'}</p><h3>จำนวนสุทธิตามหน่วยแสดงผล</h3>${table(['หน่วยแสดงผล','จำนวนสุทธิ'],a.units.map(u=>row(esc(u.unit),fmt(u.qty))).join(''))}<p class="bi-callout">กฎไอศกรีม: 2 UNIT / UNI = 1 CUP · ${fmt(a.unitConversion.rows)} แถวแปลง ${fmt(a.unitConversion.sourceQty)} UNIT เป็น ${fmt(a.unitConversion.cupQty)} CUP สุทธิ · CUP เดิมและ G คงเดิม · ไม่เปลี่ยนยอดเงิน</p><h3>จำนวนตามหน่วยต้นฉบับ POS</h3>${table(['หน่วยต้นฉบับ','จำนวนต้นฉบับ'],a.sourceUnits.map(u=>row(esc(u.unit),fmt(u.qty))).join(''))}<p class="bi-muted">ตรวจจำนวนกับสรุปท้ายไฟล์โดยใช้ค่าต้นฉบับก่อนแปลง · เก็บ sourceQty / sourceUnit ทุกแถวที่แปลงไว้ตรวจย้อนหลัง · ไม่รวม G เป็น CUP · COUNTA คือจำนวนแถว ไม่ใช่ SUM จำนวนสินค้า</p><h3>ข้อควรตรวจ</h3><p>ไม่มีเลขเอกสาร ${fmt(issues.noDoc||0)} · วันที่/ตัวเลข/สถานะไม่ถูกต้อง ${fmt((issues.date||0)+(issues.number||0)+(issues.status||0))} · ไม่ระบุเวลา ${fmt(issues.time||0)} · คืนเป็นบวก ${fmt(issues.sign||0)} · แถวเหมือนกัน ${fmt(issues.duplicate||0)} (คงไว้ ไม่ลบเอง)</p><h3>นิยามที่ใช้</h3><ul><li>Sales = ยอดขาย N + ยอดคืน Y ตามเครื่องหมายต้นฉบับ</li><li>TC = เลขเอกสาร N ไม่ซ้ำแยกตามสาขา · TA = ยอดสุทธิ ÷ TC</li><li>Return rate = |มูลค่า Y| ÷ มูลค่า N บนฐาน VAT เดียวกัน</li><li>Discount rate = SUM ส่วนลด N ÷ SUM มูลค่าขายก่อนส่วนลด N แบบไม่รวม VAT ทั้งคู่ · ${discount==null?'ยังไม่มีฐานที่ครบ กรุณาอัปโหลดไฟล์ต้นฉบับใหม่':'มีฐานคำนวณครบ'}</li><li>เวลาในกราฟ: ${settings.timeMeaning==='sale'?'ผู้ดูแลยืนยันว่าเป็นเวลาขาย':settings.timeMeaning==='recorded'?'เวลาบันทึกรายการ ไม่ใช่เวลาซื้อของลูกค้า':'ยังไม่ยืนยันความหมายจาก POS — ห้ามสรุปว่าเป็นเวลาซื้อของลูกค้าจนกว่าจะยืนยัน'}</li></ul>${button('biExportAudit','ดาวน์โหลดผลตรวจ JSON')}`;
   $('biExportAudit').onclick=()=>download('dashboard-audit.json',JSON.stringify({generatedAt:new Date().toISOString(),source:d.source,scope:'whole imported file',snapshot:d.origin==='cloud'?(snapshot?.id||null):null,audit:a,issues,discountBasis:'ex VAT / ex VAT',timeMeaning:settings.timeMeaning},null,2),'application/json');
  }
  function renderExplore(d,v){

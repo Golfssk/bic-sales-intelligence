@@ -273,18 +273,32 @@ import { normalizeUnitRows, conversionSummary } from "./unit-conversion.js";
       const get = (k) => a[idx[k]],
         txt = (k) => norm(display?.[i]?.[idx[k]] ?? get(k));
       const doc = txt("เลขที่เอกสาร");
+      const footerCount = doc.match(/^Count\s*=\s*([\d,]+)$/i);
       // Explicit export totals are not malformed POS transactions. Keep real
       // rejected rows separate so they can block automatic cloud replacement.
       if (
         !norm(get("วันที่เอกสาร")) &&
         !txt("ร้านค้า") && !txt("สินค้า") && !txt("ชื่อสินค้า") &&
         !norm(get("คืนสินค้า")) &&
-        (/^Count\s*=\s*[\d,]+$/i.test(doc) ||
+        (footerCount ||
           (!doc && ["จำนวน", "มูลค่าขาย"].some((k) => norm(get(k)) !== "")))
       ) {
         bad.summary++;
-        for(const [field,column] of Object.entries({qty:'จำนวน',ex:'มูลค่าขาย',inc:'มูลค่าขายรวม Vat.',vat:'มูลค่า VAT',disc:'มูลค่าส่วนลด',beforeEx:'มูลค่าขายก่อนส่วนลด'})) {
-          const amount=parseNumber(get(column)); if(amount!==null) sourceTotals[field]=amount;
+        if (footerCount) {
+          const count = parseNumber(footerCount[1]);
+          if (Number.isSafeInteger(count)) sourceTotals.rowCount = count;
+        }
+        for (const [field, column] of Object.entries({
+          qty: "จำนวน",
+          before: "มูลค่าก่อนส่วนลด",
+          beforeEx: "มูลค่าขายก่อนส่วนลด",
+          disc: "มูลค่าส่วนลด",
+          ex: "มูลค่าขาย",
+          vat: "มูลค่า VAT",
+          inc: "มูลค่าขายรวม Vat.",
+        })) {
+          const amount = parseNumber(get(column));
+          if (amount !== null) sourceTotals[field] = amount;
         }
         continue;
       }
@@ -1218,11 +1232,6 @@ import { normalizeUnitRows, conversionSummary } from "./unit-conversion.js";
     }
     if (rows.length && $("message").querySelector(".error")) notify("");
     filtered = rows.length ? selected(rows, lo, hi) : [];
-    const converted = conversionSummary(filtered);
-    $("unitConversionNotice").hidden = !converted.rows;
-    $("unitConversionNotice").textContent = converted.rows
-      ? `ไอศกรีม 2 UNIT / UNI = 1 CUP · แปลง ${intf.format(converted.rows)} แถวเป็น CUP แล้ว · CUP เดิมและ G คงเดิม · ยอดเงินไม่เปลี่ยน`
-      : "";
     $("range").textContent = rows.length
       ? `${dateText($("from").value)} — ${dateText($("to").value)}`
       : "ยังไม่มีข้อมูล";
