@@ -63,6 +63,25 @@ export function googleError(resp, detail) {
   return err;
 }
 
+// A POS export contains whole receipts. Keep all lines, including paired
+// sale and reversal lines which may share the same item number.
+export function mergeReceipts(previous, incoming) {
+  if (!previous?.rows.length) return incoming;
+  const receipt = row => JSON.stringify([row.store, row.date.slice(0, 7), row.doc]);
+  const updated = new Set(incoming.rows.map(receipt));
+  const retained = previous.rows.filter(row => !updated.has(receipt(row)));
+  if (!retained.length) return incoming;
+  const rows = retained.concat(incoming.rows);
+  const schema = {
+    ...incoming.schema,
+    // The footer controls only the incoming file, not the retained history.
+    lastImportTotals: incoming.schema?.sourceTotals,
+    sourceTotals: {},
+    retainedCount: retained.length
+  };
+  return {...incoming, rows, schema, source: "ยอดขายรวม · ไฟล์ล่าสุด " + incoming.source};
+}
+
 export class DriveSalesStore {
   constructor(accessToken, folderId = DRIVE_FOLDER_ID) {
     if (!accessToken) throw Error("กรุณาเชื่อมบัญชี Google ก่อน");
@@ -117,11 +136,11 @@ export class DriveSalesStore {
     if (!active) return null;
     const result = await this.call(API + "/files/" + encodeURIComponent(active.id) + "?alt=media");
     const snapshot = validateSalesSnapshot(await result.json());
-    return {id:active.id, modifiedTime:active.modifiedTime, snapshot};
+    return {id:active.id, modifiedTime:active.modifiedTime, etag:result.headers.get("etag"), snapshot};
   }
   // Resumable sessions support raw Excel up to the parser's 40MB limit and
   // large JSON snapshots without going through Vercel's function body limits.
-  async uploadBlob(blob, name, fileId = null) {
+  async uploadBlob(blob, name, fileId = null, etag = null) {
     const updating = !!fileId;
     const url = UPLOAD + "/files" + (updating ? "/" + encodeURIComponent(fileId) : "") +
       "?uploadType=resumable&fields=id,name,mimeType,modifiedTime,size";
@@ -131,6 +150,7 @@ export class DriveSalesStore {
       method: updating ? "PATCH" : "POST",
       headers:{
         "Content-Type":"application/json; charset=UTF-8",
+        ...(etag ? {"If-Match": etag} : {}),
         "X-Upload-Content-Type":mime,
         "X-Upload-Content-Length":String(blob.size)
       },
@@ -145,8 +165,8 @@ export class DriveSalesStore {
   async replaceWithFile(d, originalFile) {
     if (!originalFile) throw Error("ไม่พบ Excel ต้นฉบับ กรุณาเลือกไฟล์อีกครั้ง");
     await this.verifyFolder(true);
-    const files = await this.listFiles();
-    const found = summarizeActiveFiles(files);
+    const previous = await this.readActive();
+    const merged = mergeReceipts(previous?.snapshot, d);
     // Immutable source uploads keep the previous active snapshot's Excel
     // reference intact even if a later upload fails halfway through.
     const unique = new Date().toISOString().replace(/[:.]/g,"-") + "-" +
@@ -155,18 +175,22 @@ export class DriveSalesStore {
     const source = await this.uploadBlob(originalFile,sourceName);
     const payload = {
       format:DRIVE_SNAPSHOT_FORMAT,
-      source:d.source,
+      source:merged.source,
       sourceFileName:originalFile.name,
       sourceFileId:source.id,
-      rowCount:d.rows.length,
-      rows:d.rows,
+      rowCount:merged.rows.length,
+      rows:merged.rows,
       issues:d.issues || {},
-      schema:d.schema || {},
+      schema:merged.schema || {},
       uploadedAt:new Date().toISOString()
     };
     validateSalesSnapshot(payload);
     const json = new Blob([JSON.stringify(payload)],{type:"application/json"});
-    const active = await this.uploadBlob(json,DRIVE_ACTIVE_NAME,found.active?.id || null);
+    const current = summarizeActiveFiles(await this.listFiles()).active;
+    if (current?.id !== previous?.id || current?.modifiedTime !== previous?.modifiedTime) {
+      throw Error("มีผู้บันทึกข้อมูลใหม่ใน Drive ระหว่างนำเข้า กรุณากดบันทึกอีกครั้ง");
+    }
+    const active = await this.uploadBlob(json, DRIVE_ACTIVE_NAME, current?.id || null, previous?.etag);
     return {snapshot:payload, active, source};
   }
 }

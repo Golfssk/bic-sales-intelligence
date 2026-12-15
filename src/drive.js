@@ -1,4 +1,5 @@
 import { DriveSalesStore, DRIVE_FOLDER_URL } from "./drive-store.js";
+import { sourceControls } from "./bi-core.js";
 import { uploadProblem } from "./cloud-config.js";
 
 // Browser Drive mode. The app obtains a short-lived token from Google's own
@@ -157,6 +158,10 @@ export function initDrive(api) {
     if (d.origin !== "local" || !d.rows.length || d.isDemo || d.source !== sourceFile.name) return;
     const problem = uploadProblem(d);
     if (problem) {setMessage(problem,true);render();return;}
+    if (sourceControls(d.rows, d.schema.sourceTotals).some(check => !check.pass)) {
+      setMessage("ยอดรวมไม่ตรงกับท้ายไฟล์ จึงหยุดบันทึก กรุณาตรวจรายงาน POS", true);
+      return;
+    }
     busy = true;
     render();
     setMessage("กำลังส่ง Excel ต้นฉบับและ Snapshot เข้า Google Drive · กรุณาอย่าปิดหน้านี้…");
@@ -167,12 +172,12 @@ export function initDrive(api) {
       activeId = done.active.id;
       activeModified = done.active.modifiedTime;
       if (api.getData().rows === d.rows) {
-        api.markCloudSaved?.(d.rows,done.snapshot.uploadedAt);
+        api.loadData({...done.snapshot, origin:"cloud", cachedAt:done.snapshot.uploadedAt});
         window.dispatchEvent(new CustomEvent("bic:snapshot",{
-          detail:{id:done.active.id,name:d.source,row_count:d.rows.length,origin:"drive"}
+          detail:{id:done.active.id,name:done.snapshot.source,row_count:done.snapshot.rowCount,origin:"drive"}
         }));
       }
-      setMessage("บันทึก Google Drive สำเร็จ · " + d.rows.length.toLocaleString() + " แถว · ไฟล์ล่าสุดถูกแทนที่โดยไม่รวมยอดขายเก่า");
+      setMessage("บันทึก Google Drive สำเร็จ · " + done.snapshot.rowCount.toLocaleString() + " แถว · อัปเดตบิลในไฟล์และเก็บบิลอื่นไว้");
     } catch (error) {
       setMessage("อัปโหลด Google Drive ไม่สำเร็จ · ข้อมูล Snapshot เดิมยังคงอยู่ · " + error.message,true);
       if (error.status === 401) {store=null;accessToken=null;}
@@ -194,7 +199,7 @@ export function initDrive(api) {
     lastRows = d.rows;
     if (d.origin === "local" && d.rows.length && pendingFile && d.source === pendingFile.name && savePending) {
       savePending = false;
-      setTimeout(saveFile,0);
+      void saveFile();
     }
     render();
   });

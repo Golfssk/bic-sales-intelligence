@@ -221,11 +221,14 @@ import { normalizeUnitRows, conversionSummary } from "./unit-conversion.js";
       throw Error(
         "ไม่พบหัวตาราง “เลขที่เอกสาร” และ “วันที่เอกสาร” ใน 50 แถวแรก",
       );
-    const headers = matrix[hi].map(norm),
+    const headers = matrix[hi].map(norm).map(header =>
+      /^มูลค่าขายรวม vat\.?$/i.test(header) ? "มูลค่าขายรวม Vat." : header
+    ),
       idx = {};
     headers.forEach((h, i) => {
       if (h) idx[h] = i;
     });
+    const saleDateColumn = headers.find(h => h.toLowerCase() === "saledate");
     const missing = req.filter((k) => idx[k] === undefined);
     if (missing.length) throw Error("ขาดคอลัมน์จำเป็น: " + missing.join(", "));
     if (
@@ -306,19 +309,27 @@ import { normalizeUnitRows, conversionSummary } from "./unit-conversion.js";
         bad.noDoc++;
         continue;
       }
-      const dt = parseDate(get("วันที่เอกสาร"), date1904);
+      const dt = parseDate(get(saleDateColumn || "วันที่เอกสาร"), date1904);
       if (!dt) {
         bad.date++;
         continue;
       }
-      const status = norm(get("คืนสินค้า")).toUpperCase();
+      const qty = parseNumber(get("จำนวน"));
+      const ex = parseNumber(get("มูลค่าขาย"));
+      const inc = parseNumber(get("มูลค่าขายรวม Vat."));
+      let status = norm(get("คืนสินค้า")).toUpperCase();
+      if (saleDateColumn && !status) {
+        // Zero-price scoop lines reverse by quantity with their parent sale.
+        const amounts = [qty, ex, inc];
+        const negative = amounts.some(v => v < 0);
+        const positive = amounts.some(v => v > 0);
+        if (negative && positive) throw Error("จำนวนและยอดเงินคนละเครื่องหมายในบิล " + doc);
+        status = negative ? "Y" : "N";
+      }
       if (!["N", "Y"].includes(status)) {
         bad.status++;
         continue;
       }
-      const qty = parseNumber(get("จำนวน")),
-        ex = parseNumber(get("มูลค่าขาย")),
-        inc = parseNumber(get("มูลค่าขายรวม Vat."));
       if ([qty, ex, inc].some((v) => v === null)) {
         bad.number++;
         continue;
@@ -329,8 +340,13 @@ import { normalizeUnitRows, conversionSummary } from "./unit-conversion.js";
         before = beforeKey ? parseNumber(get(beforeKey)) : null;
       if (disc === null || before === null) bad.optionalNumber++;
       const store = txt("ร้านค้า") || txt("ชื่อร้านค้า") || "ไม่ระบุสาขา",
-        name = txt("ชื่อร้านค้า") || store,
+        name = saleDateColumn && store === "00011" && txt("ชื่อร้านค้า") === "Shop-Yaowarat-SH00"
+          ? "เยาวราช" : txt("ชื่อร้านค้า") || store,
         unit = txt("หน่วย") || "ไม่ระบุหน่วย";
+      let productName = txt("ชื่อสินค้า");
+      if (saleDateColumn && productName.startsWith(unit + "-")) {
+        productName = productName.slice(unit.length + 1).trim();
+      }
       const fingerprint = JSON.stringify(a);
       if (seen.has(fingerprint)) bad.duplicate++;
       seen.add(fingerprint);
@@ -346,7 +362,7 @@ import { normalizeUnitRows, conversionSummary } from "./unit-conversion.js";
         storeName: name,
         storeLabel: store === name ? name : `${name} · ${store}`,
         sku: txt("สินค้า") || "ไม่ระบุรหัส",
-        name: txt("ชื่อสินค้า") || "ไม่ระบุชื่อสินค้า",
+        name: productName || "ไม่ระบุชื่อสินค้า",
         unit,
         status,
         qty,
@@ -369,6 +385,7 @@ import { normalizeUnitRows, conversionSummary } from "./unit-conversion.js";
       issues: bad,
       schema: {
         absent,
+        dateColumn: saleDateColumn || "วันที่เอกสาร",
         sourceTotals,
         discountBasis: idx["มูลค่าขายก่อนส่วนลด"] !== undefined ? "ex" : "unavailable",
         beforeKey,
@@ -1289,7 +1306,7 @@ import { normalizeUnitRows, conversionSummary } from "./unit-conversion.js";
       if (ext === "csv") {
         result = normalizeData(csvParse(decodeCSV(buffer)), null);
       } else {
-        newbook = XLSX.read(buffer, { type: "array", cellDates: false });
+        newbook = XLSX.read(buffer, { type: "array", cellDates: false, nodim: true });
         const candidates = newbook.SheetNames;
         let good = null,
           lastError;
@@ -1328,7 +1345,7 @@ import { normalizeUnitRows, conversionSummary } from "./unit-conversion.js";
     } catch (e) {
       notify("นำเข้าไม่สำเร็จ: " + e.message + " · ข้อมูลเดิมยังคงอยู่", true);
     } finally {
-      $("file").disabled = false;
+      $("file").disabled = Boolean(window.BIC_CLOUD?.context?.()?.busy);
       $("file").value = "";
     }
   }
