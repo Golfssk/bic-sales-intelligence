@@ -1,13 +1,14 @@
 import Chart from 'chart.js/auto';
 import './workbench.css';
+import { initGrowth } from './growth.js';
 
 const $=id=>document.getElementById(id);
 const make=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
-const paths={overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',trends:'M3 3v18h18 M6 15l4-5 4 3 6-8',groups:'M12 3v9h9 A9 9 0 1 1 12 3 M15 3a9 9 0 0 1 6 6h-6z',details:'M8 5h13 M8 12h13 M8 19h13 M3 5h1 M3 12h1 M3 19h1',activity:'M3 12h4l3-8 4 16 3-8h4',compare:'M4 6h16 M16 2l4 4-4 4 M20 18H4 M8 14l-4 4 4 4',quality:'M12 3l9 4v6c0 4-5 7-9 9-4-2-9-5-9-9V7z M8 12l3 3 5-6',explore:'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14 M15 15l7 7',workspace:'M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3 M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 3a4 4 0 0 1 0 8 M22 21v-3a4 4 0 0 0-3-4',import:'M12 16V3 M7 8l5-5 5 5 M4 15v6h16v-6',help:'M9 9a3 3 0 1 1 5 2c-2 1-2 2-2 3 M12 18h.01 M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20',menu:'M4 6h16 M4 12h16 M4 18h16',close:'M6 6l12 12 M18 6L6 18',chevron:'M14 5l-7 7 7 7',filter:'M4 7h16 M4 17h16 M8 3v8 M16 13v8'};
+const paths={growth:'M4 20v-5h3v5z M11 20V9h3v11z M18 20V4h3v16z M3 10l6-5 3 1 4-4',overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',trends:'M3 3v18h18 M6 15l4-5 4 3 6-8',groups:'M12 3v9h9 A9 9 0 1 1 12 3 M15 3a9 9 0 0 1 6 6h-6z',details:'M8 5h13 M8 12h13 M8 19h13 M3 5h1 M3 12h1 M3 19h1',activity:'M3 12h4l3-8 4 16 3-8h4',compare:'M4 6h16 M16 2l4 4-4 4 M20 18H4 M8 14l-4 4 4 4',quality:'M12 3l9 4v6c0 4-5 7-9 9-4-2-9-5-9-9V7z M8 12l3 3 5-6',explore:'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14 M15 15l7 7',workspace:'M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3 M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 3a4 4 0 0 1 0 8 M22 21v-3a4 4 0 0 0-3-4',import:'M12 16V3 M7 8l5-5 5 5 M4 15v6h16v-6',help:'M9 9a3 3 0 1 1 5 2c-2 1-2 2-2 3 M12 18h.01 M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20',menu:'M4 6h16 M4 12h16 M4 18h16',close:'M6 6l12 12 M18 6L6 18',chevron:'M14 5l-7 7 7 7',filter:'M4 7h16 M4 17h16 M8 3v8 M16 13v8'};
 function icon(key){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');for(const [k,v]of Object.entries({viewBox:'0 0 24 24',width:'20',height:'20',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(k,v);const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[key]||paths.menu);svg.append(path);return svg}
 function btn(key,text,cls='ux-nav-button'){const b=make('button',undefined,cls);b.type='button';b.append(icon(key),make('span',text));b.title=text;return b}
 const tools=[['activity','สถานะข้อมูล','การซิงก์ Cloud และการนำเข้า'],['compare','เปรียบเทียบ','เทียบช่วงเวลาและเป้าหมายจริง'],['quality','คุณภาพข้อมูล','แหล่งที่มา หน่วย และนิยามตัวเลข'],['explore','เจาะสินค้าและบิล','ดูรายละเอียดภายใต้ตัวกรองเดียวกัน'],['workspace','ทีมและเป้าหมาย','พื้นที่ทำงาน สิทธิ์ และประวัติ'],['import','นำเข้า / บัญชี','อัปโหลดข้อมูลและจัดการการเชื่อมต่อ'],['help','วิธีใช้งาน','เริ่มต้นและเข้าใจตัวเลขบน Dashboard']];
-const views=[['overview','ภาพรวม'],['trends','แนวโน้ม'],['groups','สัดส่วนสินค้า'],['details','รายละเอียด']];
+const views=[['overview','ภาพรวม'],['trends','แนวโน้ม'],['groups','สัดส่วนสินค้า'],['growth','เติบโต MoM'],['details','รายละเอียด']];
 export function initWorkbench(api){
  if(document.body.classList.contains('ux-workbench'))return;
  document.body.classList.add('ux-workbench');
@@ -72,16 +73,18 @@ export function initWorkbench(api){
  tablist.addEventListener('keydown',e=>{const keys=['ArrowLeft','ArrowRight','Home','End'];if(!keys.includes(e.key))return;e.preventDefault();const buttons=[...tablist.children],i=buttons.indexOf(document.activeElement);const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;selectTool(buttons[next].dataset.tool);buttons[next].focus();buttons[next].scrollIntoView({block:'nearest',inline:'nearest'})});
  function resizeCharts(){document.querySelectorAll('canvas').forEach(c=>Chart.getChart(c)?.resize())}
  function expandFold(el){if(el.dataset.mobileOpen!=='true')el.querySelector(':scope>.mobile-fold-toggle')?.click();}
+ const showGrowth = initGrowth(api, $('kpis'));
  function showView(key){if(!views.some(v=>v[0]===key))return;currentView=key;document.body.dataset.uxView=key;
+  showGrowth(key==='growth');
   $('kpis').hidden=key!=='overview';document.querySelector('.chartarea').hidden=!['overview','trends'].includes(key);$('groupChartPanel').hidden=key!=='groups';document.querySelector('.tablepanel').hidden=key!=='details';
   document.querySelectorAll('[data-ux-view]').forEach(b=>{const active=b.dataset.uxView===key;b.classList.toggle('is-active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
-  const names={overview:'ภาพรวมยอดขาย',trends:'แนวโน้มและช่วงเวลาขาย',groups:'สัดส่วนยอดขายตาม Group',details:'รายละเอียดการขาย'};$('uxPageTitle').textContent=names[key];
+  const names={growth:'เปรียบเทียบสินค้าเติบโต MoM',overview:'ภาพรวมยอดขาย',trends:'แนวโน้มและช่วงเวลาขาย',groups:'สัดส่วนยอดขายตาม Group',details:'รายละเอียดการขาย'};$('uxPageTitle').textContent=names[key];
   if(key==='trends')expandFold(document.querySelector('.chartarea'));if(key==='groups')expandFold($('groupChartPanel'));if(key==='details')expandFold(document.querySelector('.tablepanel'));
   document.querySelectorAll('.mobile-bottom-nav button').forEach(b=>{if(b.dataset.uxView===key)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
   screenReaderStatus.textContent='มุมมอง '+names[key];requestAnimationFrame(()=>requestAnimationFrame(resizeCharts));
  }
  const bottom=document.querySelector('.mobile-bottom-nav');bottom.replaceChildren();
- for(const [key,label]of views){const b=btn(key,({groups:'Group',details:'รายการ'})[key]||label,'ux-bottom-button');b.dataset.uxView=key;b.dataset.destination=key==='trends'?'mobileTrends':key==='groups'?'mobileGroups':key==='details'?'mobilePerformance':'overview';b.onclick=()=>{showView(key);main.scrollIntoView({block:'start',behavior:'instant'})};bottom.append(b)}
+ for(const [key,label]of views){const b=btn(key,({groups:'Group',growth:'MoM',details:'รายการ'})[key]||label,'ux-bottom-button');b.dataset.uxView=key;b.dataset.destination=key==='trends'?'mobileTrends':key==='groups'?'mobileGroups':key==='details'?'mobilePerformance':'overview';b.onclick=()=>{showView(key);main.scrollIntoView({block:'start',behavior:'instant'})};bottom.append(b)}
  const more=btn('menu','เครื่องมือ','ux-bottom-button');more.id='uxMobileTools';more.setAttribute('aria-haspopup','dialog');more.onclick=()=>toggleTool(currentTool,more);bottom.append(more);
  // The global filter remains one shared form, collapsed on desktop and mobile.
  const filters=document.querySelector('.global-filters'),filterToggle=filters.querySelector(':scope>.mobile-fold-toggle'),filterContent=filters.querySelector(':scope>.mobile-fold-content');
@@ -113,5 +116,5 @@ export function initWorkbench(api){
  window.addEventListener('resize',()=>{syncFilter();requestAnimationFrame(resizeCharts)});
  // Provide one entry point for contextual actions and tests, not another data store.
  window.BIC_UX={openTool,closeTool:()=>drawer.close(),showView,getState:()=>({view:currentView,tool:currentTool,open:drawer.open})};
- showView('overview');updateContext();
+ showView(location.hash === '#growth' ? 'growth' : 'overview');updateContext();
 }
